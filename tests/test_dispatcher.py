@@ -5,7 +5,6 @@ from typing import Any
 
 from bot.catalog import DRINKS, PIZZAS, SIZES
 from bot.dispatcher import Dispatcher
-from bot.handlers.order_callback import OrderCallbackHandler
 from bot.models import Order
 from tests.helpers import FakeMessenger, MemoryStorage
 
@@ -54,7 +53,12 @@ class DispatcherTests(unittest.TestCase):
 
     def test_repeated_start_resets_previous_order(self) -> None:
         self.storage.save_order(
-            Order(user_id=1001, step="drink", pizza="Пепперони", size="Большая")
+            Order(
+                user_id=1001,
+                step="drink",
+                pizza="Пепперони",
+                size="Большая",
+            )
         )
         self.dispatcher.dispatch(self.message_update("/start"))
         self.assertEqual(
@@ -86,10 +90,8 @@ class DispatcherTests(unittest.TestCase):
             [action[0] for action in self.messenger.actions],
             ["deleteMessage", "sendMessage", "answerCallbackQuery"],
         )
-        self.assertEqual(
-            self.messenger.actions[1][2],
-            "Ваш заказ: Четыре сыра, Большая, Без напитка.",
-        )
+        expected_summary = "Ваш заказ: Четыре сыра, Большая, Без напитка."
+        self.assertEqual(self.messenger.actions[1][2], expected_summary)
         self.assertIsNone(self.messenger.actions[1][3])
         self.assertIsNone(self.storage.get_order(1001))
 
@@ -107,22 +109,18 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(self.messenger.actions, [])
 
     def test_all_75_catalog_combinations_are_accepted(self) -> None:
-        for pizza in PIZZAS.values():
-            for size in SIZES.values():
-                for drink in DRINKS.values():
-                    order = Order(
-                        user_id=1001,
-                        step="drink",
-                        pizza=pizza,
-                        size=size,
+        for pizza_code, pizza in PIZZAS.items():
+            for size_code, size in SIZES.items():
+                for drink_code, drink in DRINKS.items():
+                    self.dispatcher.dispatch(self.message_update("/start"))
+                    self.dispatcher.dispatch(self.callback_update(pizza_code))
+                    self.dispatcher.dispatch(self.callback_update(size_code))
+                    self.dispatcher.dispatch(self.callback_update(drink_code))
+                    self.assertEqual(
+                        self.messenger.actions[-2][2],
+                        f"Ваш заказ: {pizza}, {size}, {drink}.",
                     )
-                    next_order, text, keyboard = OrderCallbackHandler._apply_selection(
-                        order,
-                        next(key for key, value in DRINKS.items() if value == drink),
-                    )
-                    self.assertIsNone(next_order)
-                    self.assertIsNone(keyboard)
-                    self.assertEqual(text, f"Ваш заказ: {pizza}, {size}, {drink}.")
+                    self.assertIsNone(self.storage.get_order(1001))
 
     def test_unknown_callback_is_acknowledged_without_crashing(self) -> None:
         self.storage.save_order(Order(user_id=1001, step="pizza"))
